@@ -310,3 +310,70 @@ EMO.ui = {
     langLabel: 'Switch to English', items: 'منتجات'
   }
 };
+
+/* Consultation booking: hours are in clinic time (UAE, GMT+4, no daylight saving) */
+EMO.booking = {
+  utcOffset: 4,
+  openDays: [0, 1, 2, 3, 4, 6],   // Sun–Thu + Sat (closed Friday)
+  startMin: 12 * 60,              // first slot 12:00
+  endMin: 21 * 60,                // sessions finish by 21:00
+  stepMin: 30,
+  leadHours: 24,                  // earliest booking: 24 h from now
+  horizonDays: 60,
+  services: [
+    { id: 'skin', dur: 20, price: 160,
+      name: { en: 'Bridal Skin Consultation', ar: 'استشارة العناية ببشرة العروس' },
+      who: { en: 'Dr. Eman Omara', ar: 'د. إيمان عمارة' } },
+    { id: 'both', dur: 50, price: 290, was: 310,
+      name: { en: 'The Combined Package', ar: 'الباقة المشتركة' },
+      who: { en: 'Dr. Eman Omara & Dr. Anne Omara', ar: 'د. إيمان عمارة ود. آن عمارة' } },
+    { id: 'mind', dur: 30, price: 150,
+      name: { en: 'Bridal Mental Wellness', ar: 'استشارة الصحة النفسية للعروس' },
+      who: { en: 'Dr. Anne Omara', ar: 'د. آن عمارة' } }
+  ]
+};
+
+EMO.bk = {
+  en: {
+    title: 'Book a consultation', steps: ['Consultation', 'Date & time', 'Your details', 'Review'],
+    stepOf: 'Step {n} of 4', min: 'min', aed: 'AED', with: 'with',
+    pickService: 'Please choose a consultation.', pickDate: 'Please choose a date.', pickTime: 'Please choose a time.',
+    tz: 'Times shown in UAE time (GMT+4).', yourTime: 'That is {t} in your time.',
+    noSlots: 'No times left on this day. Please pick another date.', closed: 'Closed',
+    prevMonth: 'Previous month', nextMonth: 'Next month', chooseDay: 'Choose a day to see available times.',
+    name: 'Full name', phone: 'WhatsApp number', phoneHint: 'Include your country code, e.g. +971 50 123 4567',
+    email: 'Email (optional)', wedding: 'Wedding date (optional)', city: 'City / country (optional)', notes: 'Anything we should know? (optional)',
+    errName: 'Please enter your full name.', errPhone: 'Please enter a valid number with country code.', errEmail: 'Please enter a valid email address.',
+    back: 'Back', next: 'Continue', edit: 'Edit',
+    rService: 'Consultation', rWhen: 'Date & time', rYou: 'Your details', total: 'Total',
+    payNote: 'No payment now. Our team confirms your slot and payment details with you.',
+    send: 'Send booking request', sendNote: 'Opens WhatsApp with your booking ready to send to our team.',
+    doneTitle: 'Your request is ready', doneText: 'Press send in WhatsApp to deliver it. Our team will confirm your slot and session details with you there.',
+    ref: 'Reference', addCal: 'Add to calendar', gcal: 'Google Calendar', reopen: 'Open WhatsApp again', close: 'Done',
+    msgTitle: 'New consultation booking', mService: 'Consultation', mWith: 'With', mDate: 'Date', mTime: 'Time',
+    mName: 'Name', mPhone: 'WhatsApp', mEmail: 'Email', mWedding: 'Wedding date', mCity: 'Location', mNotes: 'Notes', mPrice: 'Price',
+    mThanks: 'Please confirm my booking. Thank you!', calNote: 'Booking request {ref}. Awaiting confirmation from EMO Beauty.',
+    requested: 'requested'
+  },
+  ar: {
+    title: 'احجزي استشارة', steps: ['الاستشارة', 'التاريخ والوقت', 'بياناتك', 'المراجعة'],
+    stepOf: 'الخطوة {n} من 4', min: 'دقيقة', aed: 'درهم', with: 'مع',
+    pickService: 'اختاري الاستشارة من فضلك.', pickDate: 'اختاري التاريخ من فضلك.', pickTime: 'اختاري الوقت من فضلك.',
+    tz: 'الأوقات بتوقيت الإمارات (GMT+4).', yourTime: 'يعني {t} بتوقيتك.',
+    noSlots: 'مافي مواعيد متاحة في اليوم ده. اختاري يوم تاني.', closed: 'مغلق',
+    prevMonth: 'الشهر السابق', nextMonth: 'الشهر التالي', chooseDay: 'اختاري يوم عشان تشوفي المواعيد المتاحة.',
+    name: 'الاسم الكامل', phone: 'رقم الواتساب', phoneHint: 'اكتبي الرقم مع مفتاح الدولة، مثلاً ‎+971 50 123 4567',
+    email: 'الإيميل (اختياري)', wedding: 'تاريخ الزواج (اختياري)', city: 'المدينة / الدولة (اختياري)', notes: 'في حاجة حابة نعرفها؟ (اختياري)',
+    errName: 'اكتبي اسمك الكامل من فضلك.', errPhone: 'اكتبي رقم صحيح مع مفتاح الدولة.', errEmail: 'اكتبي إيميل صحيح من فضلك.',
+    back: 'رجوع', next: 'متابعة', edit: 'تعديل',
+    rService: 'الاستشارة', rWhen: 'التاريخ والوقت', rYou: 'بياناتك', total: 'المجموع',
+    payNote: 'ما في دفع هسه. فريقنا بيأكد معاك الموعد وتفاصيل الدفع.',
+    send: 'أرسلي طلب الحجز', sendNote: 'بيفتح واتساب وطلبك جاهز للإرسال لفريقنا.',
+    doneTitle: 'طلبك جاهز', doneText: 'اضغطي إرسال في واتساب عشان يوصلنا. فريقنا بيأكد معاك الموعد وتفاصيل الجلسة هناك.',
+    ref: 'رقم الحجز', addCal: 'أضيفي للتقويم', gcal: 'تقويم Google', reopen: 'افتحي واتساب تاني', close: 'تم',
+    msgTitle: 'حجز استشارة جديد', mService: 'الاستشارة', mWith: 'مع', mDate: 'التاريخ', mTime: 'الوقت',
+    mName: 'الاسم', mPhone: 'واتساب', mEmail: 'الإيميل', mWedding: 'تاريخ الزواج', mCity: 'المكان', mNotes: 'ملاحظات', mPrice: 'السعر',
+    mThanks: 'أرجو تأكيد الحجز. شكراً!', calNote: 'طلب حجز {ref}. في انتظار التأكيد من ايمو بيوتي.',
+    requested: 'طلب'
+  }
+};

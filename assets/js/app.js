@@ -192,83 +192,238 @@
     }).join('');
   }
 
-  /* Day Glow Fix orbit */
-  var ingIndex = 0, ingTimer = null;
-  function renderOrbit() {
-    var c = $('.orbit-center');
-    if (c) c.innerHTML = bottle(P['day-glow-fix']);
-    var ring = $('#orbitRing');
-    if (!ring) return;
-    var n = EMO.ingredients.length;
-    ring.innerHTML = EMO.ingredients.map(function (ing, i) {
-      var a = (360 / n) * i - 90;
-      return '<li style="--a:' + a + 'deg"><button type="button" data-ing="' + i + '">' + esc(ing[lang]) + '</button></li>';
-    }).join('');
-    setIngredient(ingIndex, true);
-  }
-  function setIngredient(i, silent) {
-    ingIndex = i;
-    var ing = EMO.ingredients[i];
-    $('#ingName').textContent = ing[lang];
-    $('#ingText').textContent = lang === 'ar' ? ing.dar : ing.den;
-    $$('#orbitRing button').forEach(function (b) { b.classList.toggle('on', +b.dataset.ing === i); });
-    if (!silent) { var d = $('#ingDetail'); d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash'); }
-  }
-  function startIngCycle() {
-    stopIngCycle();
-    if (reduceMotion) return;
-    ingTimer = setInterval(function () { setIngredient((ingIndex + 1) % EMO.ingredients.length); }, 3200);
-  }
-  function stopIngCycle() { if (ingTimer) clearInterval(ingTimer); ingTimer = null; }
-
   /* ------------------------------------------------------------------
-     Ritual finder
+     Consultation booking (service → date & time → details → review)
+     Times are clinic time (UAE). The finished request is sent to the
+     team as one structured WhatsApp message.
      ------------------------------------------------------------------ */
-  var selected = new Set();
-  function renderChips() {
-    var box = $('#concernChips');
-    if (!box) return;
-    box.innerHTML = EMO.concerns.map(function (c) {
-      return '<button type="button" class="' + (c.kit ? 'bride' : '') + '" data-concern="' + c.id + '" aria-pressed="' + selected.has(c.id) + '">' + esc(c[lang]) + '</button>';
-    }).join('');
+  var BKC = EMO.booking, SV = {}, bk = null;
+  BKC.services.forEach(function (s) { SV[s.id] = s; });
+  function B(k) { var v = EMO.bk[lang] && EMO.bk[lang][k]; return v != null ? v : (EMO.bk.en[k] != null ? EMO.bk.en[k] : k); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function locale() { return lang === 'ar' ? 'ar-u-nu-latn' : 'en-GB'; }
+  function clinicToday() { var d = new Date(Date.now() + BKC.utcOffset * 3600e3); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
+  function dayKey(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+  function keyMs(k) { var a = k.split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]); }
+  function slotUTC(k, min) { return keyMs(k) + min * 60e3 - BKC.utcOffset * 3600e3; }
+  function fmtMin(min) { return pad(Math.floor(min / 60)) + ':' + pad(min % 60); }
+  function fmtDate(k, o) { o.timeZone = 'UTC'; return new Date(keyMs(k) + 12 * 3600e3).toLocaleDateString(locale(), o); }
+  function longDate(k) { return fmtDate(k, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); }
+  function slotsFor(k) {
+    var out = [], s = SV[bk.service], dur = s ? s.dur : BKC.stepMin;
+    if (BKC.openDays.indexOf(new Date(keyMs(k)).getUTCDay()) < 0) return out;
+    var earliest = Date.now() + BKC.leadHours * 3600e3;
+    for (var t = BKC.startMin; t + dur <= BKC.endMin; t += BKC.stepMin) if (slotUTC(k, t) >= earliest) out.push(t);
+    return out;
   }
-  function finderPicks() {
-    var mama = $('#mamaToggle') && $('#mamaToggle').checked;
-    var ids = [], missing = false, kit = null;
-    EMO.concerns.forEach(function (c) {
-      if (!selected.has(c.id)) return;
-      if (c.kit) kit = c.kit;
-      var arr = mama ? c.mama : c.pick;
-      if (mama && !c.kit && arr.length === 0) missing = true;
-      arr.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
-    });
-    return { ids: ids, mama: mama, missing: missing, kit: kit };
+  function dayState(ms) {
+    var today = clinicToday();
+    if (ms < today || ms > today + BKC.horizonDays * 864e5) return 'off';
+    if (BKC.openDays.indexOf(new Date(ms).getUTCDay()) < 0) return 'closed';
+    return slotsFor(dayKey(ms)).length ? 'open' : 'full';
   }
-  function renderFinder() {
-    var box = $('#finderResult');
-    if (!box) return;
-    var r = finderPicks();
-    if (!r.ids.length && !r.kit) {
-      box.innerHTML = '<div class="fr-empty"><div class="ghost">' +
-        ['glow', 'bright', 'glow-intense'].map(function (id) { return '<span>' + bottle(P[id]) + '</span>'; }).join('') +
-        '</div><p>' + esc(T('finderEmpty')) + '</p></div>';
-      return;
+  function localHint(k, min) {
+    var ms = slotUTC(k, min);
+    if (-new Date(ms).getTimezoneOffset() === BKC.utcOffset * 60) return '';
+    var t = new Date(ms).toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return B('yourTime').replace('{t}', t);
+  }
+  function svcPrice(s) { return (s.was ? '<s>' + s.was + '</s> ' : '') + s.price + ' ' + esc(B('aed')); }
+  function errHTML(k) { return bk.err[k] ? '<p class="bk-err" role="alert">' + esc(B(bk.err[k])) + '</p>' : ''; }
+
+  function stepService() {
+    return '<fieldset class="bk-svc"><legend class="sr-only">' + esc(B('steps')[0]) + '</legend>' + BKC.services.map(function (s) {
+      var on = bk.service === s.id;
+      return '<label class="bk-opt' + (on ? ' on' : '') + '"><input type="radio" name="bkService" value="' + s.id + '"' + (on ? ' checked' : '') + '>' +
+        '<span class="bk-opt-main"><strong>' + esc(L(s.name)) + '</strong><span>' + esc(B('with') + ' ' + L(s.who)) + ' · ' + s.dur + ' ' + esc(B('min')) + '</span></span>' +
+        '<span class="bk-price">' + svcPrice(s) + '</span></label>';
+    }).join('') + '</fieldset>' + errHTML('service');
+  }
+
+  function stepWhen() {
+    var v = bk.view, today = clinicToday(), last = today + BKC.horizonDays * 864e5;
+    var first = Date.UTC(v.y, v.m, 1), days = new Date(Date.UTC(v.y, v.m + 1, 0)).getUTCDate();
+    var cur = v.y * 12 + v.m, t0 = new Date(today), t1 = new Date(last);
+    var minM = t0.getUTCFullYear() * 12 + t0.getUTCMonth(), maxM = t1.getUTCFullYear() * 12 + t1.getUTCMonth();
+    var h = '<div class="bk-when"><div class="bk-cal"><div class="bk-cal-head">' +
+      '<button type="button" class="icon-btn bk-nav" data-bk-month="-1" aria-label="' + esc(B('prevMonth')) + '"' + (cur <= minM ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>' +
+      '<strong aria-live="polite">' + esc(new Date(first).toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' })) + '</strong>' +
+      '<button type="button" class="icon-btn bk-nav" data-bk-month="1" aria-label="' + esc(B('nextMonth')) + '"' + (cur >= maxM ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>' +
+      '<div class="bk-grid">';
+    for (var w = 0; w < 7; w++) h += '<span class="bk-wd" aria-hidden="true">' + esc(new Date(Date.UTC(2023, 0, 1 + w)).toLocaleDateString(locale(), { weekday: 'short', timeZone: 'UTC' })) + '</span>';
+    for (var b = 0; b < new Date(first).getUTCDay(); b++) h += '<span></span>';
+    for (var d = 1; d <= days; d++) {
+      var ms = Date.UTC(v.y, v.m, d), k = dayKey(ms), st = dayState(ms), sel = bk.date === k;
+      h += '<button type="button" class="bk-day ' + st + (sel ? ' sel' : '') + '" data-bk-date="' + k + '"' + (st === 'open' ? '' : ' disabled') + ' aria-pressed="' + sel + '" aria-label="' +
+        esc(fmtDate(k, { weekday: 'long', day: 'numeric', month: 'long' }) + (st === 'closed' ? ' · ' + B('closed') : '')) + '">' + d + '</button>';
     }
-    var html = '<h3>' + esc(T('finderTitle')) + '</h3>';
-    if (r.mama) html += '<p class="fr-note">' + esc(T('finderMama')) + '</p>';
-    if (r.missing) html += '<p class="fr-note">' + esc(T('finderNoMama')) + '</p>';
-    html += '<ul class="fr-list">' + r.ids.map(function (id, i) {
-      var p = P[id];
-      return '<li class="fr-item" style="--i:' + i + '"><span class="fb">' + bottle(p) + '</span>' +
-        '<div>' + nameHTML(L(p.name), 'strong', '') + '<span>' + esc(L(p.tag)) + '</span></div>' +
-        '<button class="mini-add" type="button" data-add="' + id + '" aria-label="' + esc(T('add') + ': ' + L(p.name)) + '">+</button></li>';
-    }).join('') + '</ul>';
-    if (r.kit) {
-      html += '<div class="fr-kit"><span>' + esc(T('bridalKit')) + '</span><button type="button" data-add-kit="' + r.kit + '">' + esc(T('add')) + '</button></div>';
+    h += '</div></div><div class="bk-times">';
+    if (!bk.date) h += '<p class="bk-muted">' + esc(B('chooseDay')) + '</p>';
+    else {
+      var sl = slotsFor(bk.date);
+      h += '<p class="bk-times-day">' + esc(fmtDate(bk.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p>';
+      h += sl.length ? '<div class="bk-slots" role="group" aria-label="' + esc(B('steps')[1]) + '">' + sl.map(function (t) {
+        var on = bk.time === t;
+        return '<button type="button" class="bk-slot' + (on ? ' sel' : '') + '" data-bk-time="' + t + '" aria-pressed="' + on + '">' + fmtMin(t) + '</button>';
+      }).join('') + '</div>' : '<p class="bk-muted">' + esc(B('noSlots')) + '</p>';
+      var hint = bk.time != null && sl.indexOf(bk.time) > -1 ? localHint(bk.date, bk.time) : '';
+      if (hint) h += '<p class="bk-hint">' + esc(hint) + '</p>';
     }
-    if (r.ids.length) html += '<button class="btn btn-dark btn-block btn-shine" type="button" id="addRitual">' + esc(T('addAll')) + '</button>';
-    box.innerHTML = html;
+    return h + '<p class="bk-tz">' + esc(B('tz')) + '</p>' + errHTML('when') + '</div></div>';
   }
+
+  function field(id, type, attrs, hint, wide) {
+    var e = bk.err[id], aria = e ? ' aria-invalid="true" aria-describedby="bk-' + id + '-e"' : '';
+    var ctl = type === 'textarea'
+      ? '<textarea id="bk-' + id + '" data-bk-f="' + id + '" rows="3"' + aria + '>' + esc(bk.f[id]) + '</textarea>'
+      : '<input id="bk-' + id + '" data-bk-f="' + id + '" type="' + type + '" value="' + esc(bk.f[id]) + '"' + (attrs || '') + aria + '>';
+    return '<label class="bk-field' + (wide ? ' wide' : '') + (e ? ' bad' : '') + '"><span>' + esc(B(id === 'phone' ? 'phone' : id)) + '</span>' + ctl +
+      (hint ? '<small class="bk-help">' + esc(hint) + '</small>' : '') +
+      (e ? '<small class="bk-err" id="bk-' + id + '-e">' + esc(B(e)) + '</small>' : '') + '</label>';
+  }
+  function stepDetails() {
+    return '<div class="bk-form">' +
+      field('name', 'text', ' autocomplete="name" required') +
+      field('phone', 'tel', ' autocomplete="tel" inputmode="tel" dir="ltr" placeholder="+971 50 123 4567" required', B('phoneHint')) +
+      field('email', 'email', ' autocomplete="email" dir="ltr"') +
+      field('wedding', 'date', ' min="' + dayKey(clinicToday()) + '"') +
+      field('city', 'text', ' autocomplete="address-level2"', '', true) +
+      field('notes', 'textarea', '', '', true) + '</div>';
+  }
+
+  function stepReview() {
+    var s = SV[bk.service], f = bk.f, hint = localHint(bk.date, bk.time);
+    function row(n, k, v) { return '<div class="bk-row"><dt>' + esc(k) + '<button type="button" class="bk-edit" data-bk-go="' + n + '">' + esc(B('edit')) + '</button></dt><dd>' + v + '</dd></div>'; }
+    return '<dl class="bk-review">' +
+      row(1, B('rService'), esc(L(s.name)) + '<small>' + esc(B('with') + ' ' + L(s.who)) + ' · ' + s.dur + ' ' + esc(B('min')) + '</small>') +
+      row(2, B('rWhen'), esc(longDate(bk.date)) + ' · <span dir="ltr">' + fmtMin(bk.time) + '</span><small>' + esc(B('tz') + (hint ? ' ' + hint : '')) + '</small>') +
+      row(3, B('rYou'), esc(f.name.trim()) + '<small dir="ltr">' + esc(f.phone.trim()) + '</small>' +
+        (f.email.trim() ? '<small dir="ltr">' + esc(f.email.trim()) + '</small>' : '') +
+        (f.wedding ? '<small>' + esc(B('mWedding') + ': ' + fmtDate(f.wedding, { day: 'numeric', month: 'long', year: 'numeric' })) + '</small>' : '') +
+        (f.city.trim() ? '<small>' + esc(f.city.trim()) + '</small>' : '') +
+        (f.notes.trim() ? '<small>' + esc(f.notes.trim()) + '</small>' : '')) +
+      '</dl><div class="bk-total"><span>' + esc(B('total')) + '</span><strong>' + svcPrice(s) + '</strong></div>' +
+      '<p class="bk-muted">' + esc(B('payNote')) + '</p>';
+  }
+
+  function stepDone() {
+    return '<div class="bk-done"><span class="bk-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' +
+      '<p>' + esc(B('doneText')) + '</p>' +
+      '<p class="bk-ref">' + esc(B('ref')) + ': <strong dir="ltr">' + bk.ref + '</strong></p>' +
+      '<div class="btn-row"><button type="button" class="btn btn-line" data-bk-ics>' + esc(B('addCal')) + '</button>' +
+      '<a class="btn btn-line" target="_blank" rel="noopener" href="' + esc(gcalLink()) + '">' + esc(B('gcal')) + '</a></div></div>';
+  }
+
+  function bookingMessage() {
+    var s = SV[bk.service], f = bk.f;
+    var l = [B('msgTitle') + ' · ' + bk.ref, '',
+      B('mService') + ': ' + L(s.name) + ' (' + s.dur + ' ' + B('min') + ')',
+      B('mWith') + ': ' + L(s.who),
+      B('mPrice') + ': ' + s.price + ' ' + B('aed'),
+      B('mDate') + ': ' + longDate(bk.date),
+      B('mTime') + ': ' + fmtMin(bk.time) + ' (GMT+4)', '',
+      B('mName') + ': ' + f.name.trim(),
+      B('mPhone') + ': ' + f.phone.trim()];
+    if (f.email.trim()) l.push(B('mEmail') + ': ' + f.email.trim());
+    if (f.wedding) l.push(B('mWedding') + ': ' + fmtDate(f.wedding, { day: 'numeric', month: 'long', year: 'numeric' }));
+    if (f.city.trim()) l.push(B('mCity') + ': ' + f.city.trim());
+    if (f.notes.trim()) l.push(B('mNotes') + ': ' + f.notes.trim());
+    l.push('', B('mThanks'));
+    return l.join('\n');
+  }
+  function bookingURL() { return waLink(EMO.contacts.intl.wa, bookingMessage()); }
+
+  function icsStamp(ms) { return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+  function icsEsc(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+  function calInfo() {
+    var s = SV[bk.service], st = slotUTC(bk.date, bk.time);
+    return { start: st, end: st + s.dur * 60e3, title: 'EMO Beauty · ' + L(s.name) + ' (' + B('requested') + ')', note: B('calNote').replace('{ref}', bk.ref) };
+  }
+  function gcalLink() {
+    var c = calInfo();
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(c.title) + '&dates=' + icsStamp(c.start) + '/' + icsStamp(c.end) + '&details=' + encodeURIComponent(c.note);
+  }
+  function downloadIcs() {
+    var c = calInfo();
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//EMO Beauty//Booking//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+      'UID:' + bk.ref + '@emo-beauty', 'DTSTAMP:' + icsStamp(Date.now()), 'DTSTART:' + icsStamp(c.start), 'DTEND:' + icsStamp(c.end),
+      'SUMMARY:' + icsEsc(c.title), 'DESCRIPTION:' + icsEsc(c.note), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    a.download = bk.ref + '.ics';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  function validate(step) {
+    bk.err = {};
+    var f = bk.f;
+    if (step === 1 && !SV[bk.service]) bk.err.service = 'pickService';
+    if (step === 2) {
+      if (!bk.date || dayState(keyMs(bk.date)) !== 'open') bk.err.when = 'pickDate';
+      else if (bk.time == null || slotsFor(bk.date).indexOf(bk.time) < 0) bk.err.when = 'pickTime';
+    }
+    if (step === 3) {
+      if (f.name.trim().length < 2) bk.err.name = 'errName';
+      var digits = f.phone.replace(/\D/g, '');
+      if (!/^\+?[\d\s\-().]+$/.test(f.phone.trim()) || digits.length < 8 || digits.length > 15) bk.err.phone = 'errPhone';
+      if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) bk.err.email = 'errEmail';
+    }
+    return !Object.keys(bk.err).length;
+  }
+  function makeRef() { return 'EMO-' + (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 4)).toUpperCase(); }
+
+  function renderBooking(focusSel) {
+    var box = $('#bkContent');
+    if (!box || !bk) return;
+    var h = '<div class="bk-head"><h2 id="bkTitle" tabindex="-1">' + esc(bk.done ? B('doneTitle') : B('title')) + '</h2>';
+    if (!bk.done) {
+      h += '<ol class="bk-steps" aria-label="' + esc(B('stepOf').replace('{n}', bk.step)) + '">' + B('steps').map(function (s, i) {
+        var n = i + 1;
+        return '<li class="' + (n < bk.step ? 'done' : n === bk.step ? 'on' : '') + '"' + (n === bk.step ? ' aria-current="step"' : '') + '><span>' + n + '</span><em>' + esc(s) + '</em></li>';
+      }).join('') + '</ol>';
+    }
+    h += '</div><div class="bk-body">' + (bk.done ? stepDone() : [stepService, stepWhen, stepDetails, stepReview][bk.step - 1]()) + '</div>';
+    if (!bk.done) {
+      h += '<div class="bk-actions">' + (bk.step > 1 ? '<button type="button" class="btn btn-line" data-bk-back>' + esc(B('back')) + '</button>' : '<span></span>') +
+        (bk.step < 4 ? '<button type="button" class="btn btn-dark" data-bk-next>' + esc(B('next')) + '</button>'
+          : '<a class="btn btn-dark btn-shine" id="bkSend" href="' + esc(bookingURL()) + '" target="_blank" rel="noopener">' + esc(B('send')) + '</a>') + '</div>' +
+        (bk.step === 4 ? '<p class="bk-note">' + esc(B('sendNote')) + '</p>' : '');
+    } else {
+      h += '<div class="bk-actions"><a class="link-btn" target="_blank" rel="noopener" href="' + esc(bookingURL()) + '">' + esc(B('reopen')) + '</a>' +
+        '<button type="button" class="btn btn-dark" data-close>' + esc(B('close')) + '</button></div>';
+    }
+    box.innerHTML = h;
+    var el = focusSel ? $(focusSel, box) : null;
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+  }
+  function bkGo(n) {
+    for (var s = bk.step; s < n; s++) {
+      if (!validate(s)) {
+        bk.step = s;
+        var k = Object.keys(bk.err)[0];
+        renderBooking(['name', 'phone', 'email'].indexOf(k) > -1 ? '#bk-' + k : '.bk-err');
+        return;
+      }
+    }
+    bk.err = {};
+    bk.step = n;
+    if (n === 4 && !bk.ref) bk.ref = makeRef();
+    renderBooking('#bkTitle');
+    var card = $('#booking .modal-card'); if (card) card.scrollTop = 0;
+  }
+  function openBooking(sid) {
+    var t = new Date(clinicToday());
+    if (!bk) bk = { f: { name: '', phone: '', email: '', wedding: '', city: '', notes: '' } };
+    bk.service = SV[sid] ? sid : (bk.service || '');
+    bk.step = SV[sid] ? 2 : 1;
+    bk.date = ''; bk.time = null; bk.err = {}; bk.done = false; bk.ref = '';
+    bk.view = { y: t.getUTCFullYear(), m: t.getUTCMonth() };
+    renderBooking();
+    var dlg = $('#booking');
+    if (openLayer) closeLayer(function () { openLayerEl(dlg); }); else openLayerEl(dlg);
+  }
+
 
   /* ------------------------------------------------------------------
      Bag (persisted) + WhatsApp checkout
@@ -342,7 +497,7 @@
      Dialogs (bag drawer, product modal, mobile menu)
      ------------------------------------------------------------------ */
   var lastFocus = null, openLayer = null;
-  function focusables(el) { return $$('a[href], button:not([disabled]), input, [tabindex]:not([tabindex="-1"])', el).filter(function (x) { return x.offsetParent !== null; }); }
+  function focusables(el) { return $$('a[href], button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])', el).filter(function (x) { return x.offsetParent !== null; }); }
   function openLayerEl(el, overlay) {
     lastFocus = document.activeElement;
     openLayer = el;
@@ -451,21 +606,43 @@
       return;
     }
     if ((el = e.target.closest('[data-details]'))) { openModal(el.dataset.details); return; }
-    if ((el = e.target.closest('[data-concern]'))) {
-      var id = el.dataset.concern;
-      if (selected.has(id)) selected.delete(id); else selected.add(id);
-      el.setAttribute('aria-pressed', selected.has(id));
-      renderFinder();
+    if ((el = e.target.closest('[data-book]'))) {
+      e.preventDefault();
+      if (!$('#mobileMenu').hidden) toggleMenu(false);
+      openBooking(el.dataset.book);
       return;
     }
-    if (e.target.closest('#addRitual')) {
-      var r = finderPicks();
-      r.ids.forEach(function (pid) { addToBag('p', pid); });
-      toast(T('added') + ' · ' + r.ids.length + ' ' + T('items'));
-      flashButton(e.target.closest('#addRitual'));
-      return;
+    if (bk && e.target.closest('#booking')) {
+      if ((el = e.target.closest('[data-bk-month]'))) {
+        var mm = bk.view.y * 12 + bk.view.m + (+el.dataset.bkMonth);
+        bk.view = { y: Math.floor(mm / 12), m: mm % 12 };
+        renderBooking('[data-bk-month="' + el.dataset.bkMonth + '"]');
+        return;
+      }
+      if ((el = e.target.closest('[data-bk-date]'))) {
+        bk.date = el.dataset.bkDate;
+        if (bk.time != null && slotsFor(bk.date).indexOf(bk.time) < 0) bk.time = null;
+        delete bk.err.when;
+        renderBooking('[data-bk-date="' + bk.date + '"]');
+        return;
+      }
+      if ((el = e.target.closest('[data-bk-time]'))) {
+        bk.time = +el.dataset.bkTime;
+        delete bk.err.when;
+        renderBooking('[data-bk-time="' + bk.time + '"]');
+        return;
+      }
+      if (e.target.closest('[data-bk-next]')) { bkGo(bk.step + 1); return; }
+      if (e.target.closest('[data-bk-back]')) { bkGo(bk.step - 1); return; }
+      if ((el = e.target.closest('[data-bk-go]'))) { bkGo(+el.dataset.bkGo); return; }
+      if (e.target.closest('[data-bk-ics]')) { downloadIcs(); return; }
+      if (e.target.closest('#bkSend')) {
+        if (!validate(2)) { e.preventDefault(); bk.step = 2; renderBooking('.bk-err'); return; }
+        bk.done = true;
+        setTimeout(function () { renderBooking('#bkTitle'); }, 0);
+        return;
+      }
     }
-    if ((el = e.target.closest('[data-ing]'))) { setIngredient(+el.dataset.ing); return; }
     if ((el = e.target.closest('[data-inc]'))) { bag[+el.dataset.inc].q++; saveBag(); renderBag(true); return; }
     if ((el = e.target.closest('[data-dec]'))) {
       var i = +el.dataset.dec;
@@ -474,7 +651,7 @@
     }
     if ((el = e.target.closest('[data-remove]'))) { bag.splice(+el.dataset.remove, 1); saveBag(); renderBag(true); return; }
     if (e.target.closest('[data-close-bag]')) { closeLayer(function () {}); return; }
-    if (e.target.closest('[data-close]') || e.target.id === 'overlay' || e.target.id === 'modal') { closeLayer(); return; }
+    if (e.target.closest('[data-close]') || e.target.id === 'overlay' || e.target.id === 'modal' || e.target.id === 'booking') { closeLayer(); return; }
     if (e.target.closest('#bagOpen')) { openBag(); return; }
     if (e.target.closest('#bagSend')) { sendOrder(); return; }
     if (e.target.closest('#menuBtn')) { toggleMenu(); return; }
@@ -482,7 +659,22 @@
     if (e.target.closest('#langToggle')) { setLang(lang === 'ar' ? 'en' : 'ar'); return; }
   });
 
+  document.addEventListener('input', function (e) {
+    var k = e.target.dataset && e.target.dataset.bkF;
+    if (k && bk) bk.f[k] = e.target.value;
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.name !== 'bkService' || !bk) return;
+    if (bk.service !== e.target.value) bk.time = null;
+    bk.service = e.target.value;
+    delete bk.err.service;
+    $$('#booking .bk-opt').forEach(function (l) { l.classList.toggle('on', l.contains(e.target)); });
+    var er = $('#booking .bk-err'); if (er) er.remove();
+  });
+
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && bk && e.target.matches && e.target.matches('#booking input[data-bk-f]')) { e.preventDefault(); bkGo(bk.step + 1); return; }
+    if (e.key === 'Enter' && bk && e.target.name === 'bkService') { e.preventDefault(); bkGo(2); return; }
     if (e.key === 'Escape') {
       if (openLayer) closeLayer();
       else if (!$('#mobileMenu').hidden) toggleMenu(false);
@@ -519,16 +711,6 @@
     renderProducts();
   }
 
-  var mamaToggle = $('#mamaToggle');
-  if (mamaToggle) mamaToggle.addEventListener('change', renderFinder);
-
-  var orbit = $('#orbit');
-  if (orbit) {
-    orbit.addEventListener('mouseenter', stopIngCycle);
-    orbit.addEventListener('mouseleave', startIngCycle);
-    orbit.addEventListener('focusin', function (e) { stopIngCycle(); var b = e.target.closest('[data-ing]'); if (b) setIngredient(+b.dataset.ing); });
-    orbit.addEventListener('mouseover', function (e) { var b = e.target.closest('[data-ing]'); if (b && +b.dataset.ing !== ingIndex) setIngredient(+b.dataset.ing); });
-  }
 
   /* ------------------------------------------------------------------
      Language
@@ -571,7 +753,8 @@
     if (!$('#mobileMenu').hidden) toggleMenu(true);
     else $('#menuBtn').setAttribute('aria-label', lang === 'ar' ? 'افتحي القائمة' : 'Open menu');
 
-    renderProducts(); renderKits(); renderHabsa(); renderOrbit(); renderChips(); renderFinder(); renderBag(); updateWaLinks();
+    renderProducts(); renderKits(); renderHabsa(); renderBag(); updateWaLinks();
+    if (bk && !$('#booking').hidden) renderBooking();
     buildMarquees();
     $$('.reveal').forEach(function (el) { if (el.getBoundingClientRect().top < window.innerHeight) el.classList.add('in'); });
   }
@@ -651,10 +834,6 @@
     }, { threshold: 0.6 });
     $$('[data-count]').forEach(function (el) { cio.observe(el); });
 
-    var spot = $('#spotlight');
-    if (spot) new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) { if (en.isIntersecting) startIngCycle(); else stopIngCycle(); });
-    }, { threshold: 0.3 }).observe(spot);
 
     var navLinks = $$('.main-nav a');
     var sio = new IntersectionObserver(function (entries) {
@@ -662,7 +841,7 @@
         if (en.isIntersecting) navLinks.forEach(function (a) { a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id); });
       });
     }, { rootMargin: '-45% 0px -50% 0px' });
-    ['top', 'shop', 'spotlight', 'bridal', 'results', 'why', 'finder', 'cairo', 'faq'].forEach(function (id) { var s = document.getElementById(id); if (s) sio.observe(s); });
+    ['top', 'shop', 'rituals', 'bridal', 'book', 'results', 'faq'].forEach(function (id) { var s = document.getElementById(id); if (s) sio.observe(s); });
   } else {
     $$('[data-count]').forEach(function (el) { el.textContent = el.dataset.count + (el.dataset.suffix || ''); });
   }
