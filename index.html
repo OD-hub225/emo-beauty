@@ -221,19 +221,25 @@
           <p class="lead" data-i18n="shop.lead">Choose by concern or by ritual. Every formula starts from what your skin needs most: clearing pigmentation, evening out tone and restoring glow.</p>
         </header>
 
-        <div class="tabs reveal" role="tablist" aria-label="Filter products" data-i18n-attr="aria-label:ui.filter" id="shopTabs">
+        <div class="rail-bar reveal">
+        <div class="tabs" role="tablist" aria-label="Filter products" data-i18n-attr="aria-label:ui.filter" id="shopTabs">
           <button role="tab" aria-selected="true" data-filter="all" data-i18n="tabs.all">All</button>
           <button role="tab" aria-selected="false" data-filter="face" data-i18n="tabs.face">Face</button>
           <button role="tab" aria-selected="false" data-filter="body" data-i18n="tabs.body">Body</button>
           <button role="tab" aria-selected="false" data-filter="mama" data-i18n="tabs.mama">New Mama</button>
           <button role="tab" aria-selected="false" data-filter="lips" data-i18n="tabs.lips">Lips</button>
         </div>
+        <div class="rail-nav" data-rail="productGrid"><button class="icon-btn" type="button" data-rail-dir="-1" aria-label="Previous" data-i18n-attr="aria-label:ui.prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button class="icon-btn" type="button" data-rail-dir="1" aria-label="Next" data-i18n-attr="aria-label:ui.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        </div>
 
         <div class="product-grid" id="productGrid" role="tabpanel" aria-live="polite"></div>
 
         <div class="kits-head reveal" id="rituals">
+          <div class="kits-copy">
           <h3 class="h3" data-i18n="kits.title">Curated rituals</h3>
           <p data-i18n="kits.sub">Our most-requested routines, assembled for you. Other habsas are available to suit your budget. Just ask.</p>
+          </div>
+          <div class="rail-nav" data-rail="kitGrid"><button class="icon-btn" type="button" data-rail-dir="-1" aria-label="Previous" data-i18n-attr="aria-label:ui.prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button class="icon-btn" type="button" data-rail-dir="1" aria-label="Next" data-i18n-attr="aria-label:ui.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
         </div>
         <div class="kit-grid" id="kitGrid"></div>
       </div>
@@ -401,7 +407,7 @@
           <li><a href="https://www.facebook.com/EMO-Beauty-Clinica" target="_blank" rel="noopener">Facebook</a></li>
           <li><a href="https://wa.me/message/ERZ7T4CWSZJNF1" target="_blank" rel="noopener">WhatsApp</a></li>
         </ul>
-        <p class="copy">© <span id="year">2026</span> EMO Beauty. <span data-i18n="foot.rights">All rights reserved.</span></p>
+        <p class="copy"><bdi>© <span id="year">2026</span> CLICK Digital Agency.</bdi> <span data-i18n="foot.rights">All rights reserved.</span></p>
       </div>
     </div>
   </footer>
